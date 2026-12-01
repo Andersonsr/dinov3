@@ -64,6 +64,6 @@ if __name__ == '__main__':
 
         i += 1
 
-    print(results)
+    # print(results)
     campo = args.campo if args.campo is not None else "all"
     json.dump(results, open(os.path.join(args.model, f'generated_captions_{args.split}_{campo}_{args.ckpt}.json'), 'w'), indent=2)

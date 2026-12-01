@@ -76,13 +76,15 @@ class Qwen3(torch.nn.Module):
         labels = torch.ones(embeddings.shape[:2]) * -100
         attention_mask = torch.ones_like(labels)
         
-        # generation start, split is used to create labels
-        if self.think_end in input_ids[0]:
-            split = (input_ids[0] == self.think_end).nonzero(as_tuple=True)[-1] #+ 2
-            split = split[-1] + 2 
-            # labels
-            labels[:, split + vision_embeddings.shape[1]:] = input_ids[:, split:]
-            labels[labels == self.tokenizer.pad_token] = -100
+        # generation start, split is used to create labels; found per row, as prompts differ in length
+        if self.think_end in input_ids:
+            for i in range(input_ids.shape[0]):
+                ends = (input_ids[i] == self.think_end).nonzero(as_tuple=True)[0]
+                if len(ends) == 0:
+                    continue
+                split = ends[-1] + 2
+                labels[i, split + vision_embeddings.shape[1]:] = input_ids[i, split:]
+            labels[labels == self.tokenizer.pad_token_id] = -100
             labels = labels.to(dtype=torch.long)
             
         return {
@@ -187,7 +189,7 @@ class Llama3(Qwen3):
             cut = split[1][inner_indices[0].argmax()] + 1
             labels[i, cut:] = input_ids[i, cut:]
             
-        labels[labels == self.tokenizer.pad_token] = -100
+        labels[labels == self.tokenizer.pad_token_id] = -100
         
         # concat -100 for visual tokens
         vis_mask = torch.ones(vision_embeddings.shape[:2]) * -100

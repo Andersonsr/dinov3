@@ -17,19 +17,19 @@ decoder:
   lora_rank: 4
   lora_alpha : 32
   apply_lora: False
-multimodal: 'mapper:20' # mapper:<k>, merger:<s>, projector, attention:<k>, qformer:<queries>[:<layers>[:<width>]]
+multimodal: 'qformer:32' # mapper:<k>, merger:<s>, projector, attention:<k>, qformer:<queries>[:<layers>[:<width>]]
 scale_token: False # learned visual token with the physical scale of each image (needs data.scale_field)
 train:
   batch_size: 16
   stage1:
     # train the multi modal bridge only
     learning_rate: 0.001
-    epochs: 1
+    epochs: 2
   stage2:
     # end to end train
     frozen_encoder: True
     learning_rate: 0.0002
-    epochs: 4
+    epochs: 8
 data:
   groups: [2, 3]
   root: "/path/to/geo_images/"
@@ -37,8 +37,8 @@ data:
   val: "/path/to/project_home/data/Dataset/v4/conv_val.json"
   test: "/path/to/project_home/data/Dataset/v4/conv_test.json"
   small_root: null # folder with the non-standardized images (same file names as root); null: images from root
-  scale_field: null # sample field with the scale of the loaded image (e.g. px_per_mm); null: no scale
-  scale_unit: px_per_mm # unit of scale_field: px_per_mm, mm_per_px or um_per_px
+  scale_field: um_per_pixel # sample field with the scale of the loaded image (e.g. px_per_mm); null: no scale
+  scale_unit: um_per_px # unit of scale_field: px_per_mm, mm_per_px or um_per_px
 save_path: "/path/to/cluster_home/data/checkpoints/fossil_vl"
 
 # "facebook/dinov3-vitl16-pretrain-lvd1689m"

@@ -102,7 +102,7 @@ class Fossil(torch.nn.Module):
         
 
     def fsdp(self, fsdp_kwargs):
-        print(self.model)
+        # print(self.model)
         for block in self.model.blocks:
             fully_shard(block, **fsdp_kwargs)
 
@@ -227,7 +227,7 @@ class Dinotxt(Fossil):
                                        f'weights, missing {missing[:5]}, unexpected {unexpected[:5]}')
 
         self.model = visual
-        print(self.model)
+        # print(self.model)
 
     def fsdp(self, fsdp_kwargs):
         for block in self.model.backbone.blocks:

@@ -36,3 +36,5 @@ geo/eval/reliability/*
 geo/eval/judge_comparison/*
 geo/eval/*md
 wandb
+
+geo/steps.md

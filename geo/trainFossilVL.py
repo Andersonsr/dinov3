@@ -99,6 +99,9 @@ if __name__ == '__main__':
     parser.add_argument('--campos', '--campo', '-f', nargs='+', default=None,
                         help='description types to train on, e.g. composition porosity (default: all)')
     parser.add_argument('--average_local', default=False, action='store_true', help='average local patch embeddings')
+    parser.add_argument('--set', nargs='+', default=[], metavar='KEY=VALUE',
+                        help='override config values by dotted key, applied after the options above, e.g. '
+                             'train.batch_size=8 train.stage2.epochs=5 "encoder.size=[256,512]"')
 
     args = parser.parse_args()
     conf = OmegaConf.load(args.conf)
@@ -110,14 +113,20 @@ if __name__ == '__main__':
         conf.encoder.config_path = args.config
 
     conf.encoder.average_patch = args.average_local
+    for override in args.set:
+        key = override.split('=', 1)[0]
+        old = OmegaConf.select(conf, key, default='<new key>')
+        conf.merge_with_dotlist([override])
+        print(f'{key}: {old} -> {OmegaConf.select(conf, key)}')
     vlm_tuning_encoder_conf(conf)
     conf.data.campos = args.campos  # recorded in the saved config.yaml
 
     os.makedirs(conf.save_path, exist_ok=True)
-    print(conf.save_path)
+    print('save path: ', conf.save_path)
     OmegaConf.save(config=conf, f=os.path.join(conf.save_path, 'config.yaml'))
         
     # print(conf)
+    rank = None
     if "LOCAL_RANK" in os.environ.keys():
         # using torchrun multigpu
         rank = int(os.environ["LOCAL_RANK"])
@@ -221,6 +230,9 @@ if __name__ == '__main__':
         )
                 
     model = FossilVL(conf)
+    if rank == 0 or rank is None:
+        print(model)
+    
     # model.to(torch.bfloat16)
 
     if conf.decoder.apply_lora and not hasattr(model.decoder.model, "peft_config"):
