@@ -7,7 +7,12 @@ setting: label recall with a bootstrap 95% interval, mean P(yes), per-sample rec
 every label found, recall per category, and the recall of the reference descriptions on the same samples (the
 ceiling set by the judge: references were written from the labels).
 
-Inputs, one file per setting, in either format:
+Inputs (--inputs), one per setting, named after the run folder:
+    <run dir>             the run's generate.py output, generated_captions_<split>_<campo>_<ckpt>.json
+                          (--split, --campo, --ckpt; default val, composition, last)
+    <file>.json           that file, named after the folder it is in
+    name=<dir or file>    either of the above under another name (e.g. two files of the same run)
+The files can be in either format:
     selected.json style   {"refs": [...], "preds": [...], "labels": [...]}   ("labels" optional)
     generate.py output    {"generated": [{"reference": ..., "prediction": ..., ...}, ...]}
 Samples without labels take them from --labels (eval/todos.json) by their reference text; references missing
@@ -16,8 +21,9 @@ from that file, or listed there with more than one label set, are skipped and co
 Every (text, claim) pair is scored once and cached in <out_dir>/cache-<judge>.jsonl, so identical references
 across settings are judged once and re-running with a new setting only scores its new descriptions.
 
-    python geo/eval/eval_fossilvl.py --inputs sft=out/sft/generated.json rl=out/rl/generated.json \
+    python geo/eval/eval_fossilvl.py --inputs checkpoints/fossil/geov4/run1 checkpoints/fossil/geov4/run2 \
         --judge Qwen/Qwen2.5-32B-Instruct --out_dir geo/eval/fossilvl_eval
+    python geo/eval/eval_fossilvl.py --inputs checkpoints/fossil/geov4/* --split test --ckpt best
 """
 import hashlib
 import json
@@ -185,7 +191,11 @@ def render_report(summary):
 def main():
     parser = ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--inputs', nargs='+', required=True,
-                        help='generated-caption files, one per setting, as path or name=path')
+                        help='run folders (or generated-caption files), one per setting, optionally as name=path; '
+                             'the name defaults to the run folder name')
+    parser.add_argument('--split', default='val', help='run folders: split of generated_captions_<split>_<campo>_<ckpt>.json')
+    parser.add_argument('--campo', default='composition', help='run folders: campo of the generated-captions file')
+    parser.add_argument('--ckpt', default='last', help='run folders: checkpoint of the generated-captions file')
     parser.add_argument('--labels', default='geo/eval/todos.json',
                         help="labels by reference text, for inputs without labels ('refs' and 'labels' lists)")
     parser.add_argument('--out_dir', default='geo/eval/fossilvl_eval')
@@ -202,9 +212,20 @@ def main():
 
     settings = {}
     for item in args.inputs:
-        name, path = item.split('=', 1) if '=' in item else (os.path.splitext(os.path.basename(item))[0], item)
+        name, path = item.split('=', 1) if '=' in item else (None, item)
+        path = path.rstrip('/\\')
+        if os.path.isdir(path):
+            run = path
+            path = os.path.join(run, f'generated_captions_{args.split}_{args.campo}_{args.ckpt}.json')
+            if not os.path.isfile(path):
+                found = sorted(f for f in os.listdir(run) if f.startswith('generated_captions'))
+                sys.exit(f'{path} not found; {run} has {found or "no generated_captions files"} '
+                         '(see --split, --campo, --ckpt)')
+        else:
+            run = os.path.dirname(os.path.abspath(path))
+        name = name or os.path.basename(os.path.abspath(run))
         if name in settings:
-            sys.exit(f'two settings named {name!r}: use name=path')
+            sys.exit(f'two settings named {name!r} ({settings[name]} and {path}): use name=path')
         settings[name] = path
 
     index = labels_by_reference(args.labels)
