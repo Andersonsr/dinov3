@@ -26,8 +26,8 @@ resultados
 __pycache__/
 **/__pycache__/
 .idea
+geo/eval/*json
 *.png
-*.json
 *.jpg
 *.pem
 GPTrequest.py
