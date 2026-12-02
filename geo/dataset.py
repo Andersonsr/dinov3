@@ -55,6 +55,8 @@ class ConversationDataset(Dataset):
             #   read from the file, since the split's 'size' describes the standardized images
             # scale_field: sample field with the image scale; every sample then has 'scale' in mm per pixel
             data = json.load(open(annotation, 'r'))
+            if isinstance(data, dict):  # saved by pandas (orient='index'): {"0": {...}, "1": {...}}
+                data = list(data.values())
             self.root = small_root or root
             self.image = []
             self.conversation = []

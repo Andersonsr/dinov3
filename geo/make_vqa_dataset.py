@@ -157,6 +157,8 @@ def main():
         templates = json.load(f)
     with open(args.input, 'r', encoding='utf-8') as f:
         data = json.load(f)
+    if isinstance(data, dict):  # saved by pandas (orient='index'): {"0": {...}, "1": {...}}
+        data = list(data.values())
     if args.campos:
         data = [s for s in data if s.get('campo') in args.campos]
 
