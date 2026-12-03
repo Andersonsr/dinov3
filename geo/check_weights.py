@@ -30,8 +30,15 @@ def main(folder):
     if not files:
         sys.exit(f'no .safetensors or .bin files under {folder}')
     for path in files:
+        if os.path.basename(path) == 'training_args.bin':  # the pickled trainer config, not weights
+            continue
         n, bad, largest = 0, [], 0.0
-        for name, t in tensors(path):
+        try:
+            loaded = list(tensors(path))
+        except Exception as e:  # e.g. other pickled trainer objects: not a weights file
+            print(f'--  {os.path.relpath(path, folder)}: skipped, not a weights file ({type(e).__name__})')
+            continue
+        for name, t in loaded:
             if not torch.is_tensor(t) or not t.is_floating_point():
                 continue
             n += 1
@@ -52,7 +59,12 @@ def main(folder):
         first_bad = next(((s, l) for s, l, _ in losses if not math.isfinite(l)), None)
         print(f'\n{os.path.relpath(state, folder)}: {len(losses)} logged losses, first {losses[0][1]:.4g}, '
               f'last {losses[-1][1]}' + (f', first non-finite at step {first_bad[0]}' if first_bad else ''))
-        for s, l, g in (losses if len(losses) <= 6 else losses[:3] + losses[-3:]):
+        if first_bad:  # the steps leading to the first NaN, where a growing grad_norm shows the blow-up
+            i = next(k for k, (s, _, _) in enumerate(losses) if s == first_bad[0])
+            shown = losses[:2] + losses[max(2, i - 5):i + 2]
+        else:
+            shown = losses if len(losses) <= 6 else losses[:3] + losses[-3:]
+        for s, l, g in shown:
             print(f'    step {s}: loss {l}, grad_norm {g}')
 
 
