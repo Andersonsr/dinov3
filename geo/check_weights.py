@@ -51,12 +51,18 @@ def main(folder):
         print(f'{status} {os.path.relpath(path, folder)}: {n} tensors, {len(bad)} with NaN/inf, abs max {largest:.3g}'
               + (f'\n      e.g. {bad[:3]}' if bad else ''))
 
-    for state in sorted(glob.glob(os.path.join(folder, '**', 'trainer_state.json'), recursive=True)):
+    # the checkpoints' trainer_state.json files repeat the same history: report the longest one
+    states = sorted(glob.glob(os.path.join(folder, '**', 'trainer_state.json'), recursive=True),
+                    key=lambda s: len(json.load(open(s)).get('log_history', [])))
+    for state in states[-1:]:
         history = json.load(open(state)).get('log_history', [])
         losses = [(h.get('step'), h['loss'], h.get('grad_norm')) for h in history if 'loss' in h]
         if not losses:
             continue
-        first_bad = next(((s, l) for s, l, _ in losses if not math.isfinite(l)), None)
+        # the HF Trainer filters NaN losses out of the logged loss (logging_nan_inf_filter): a broken run can log a
+        # finite loss (e.g. 0.0) with a NaN grad_norm, so either one counts
+        first_bad = next(((s, l) for s, l, g in losses
+                          if not math.isfinite(l) or (g is not None and not math.isfinite(g))), None)
         print(f'\n{os.path.relpath(state, folder)}: {len(losses)} logged losses, first {losses[0][1]:.4g}, '
               f'last {losses[-1][1]}' + (f', first non-finite at step {first_bad[0]}' if first_bad else ''))
         if first_bad:  # the steps leading to the first NaN, where a growing grad_norm shows the blow-up
