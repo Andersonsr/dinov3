@@ -36,8 +36,11 @@ class Qwen3(torch.nn.Module):
         self.tokenizer.pad_token_id = 151643
         self.think_end = 151668
         self.im_start = 151644
-        
-        
+        # generation stops at the end of the assistant turn (<|im_end|>) or at <|endoftext|>; base models'
+        # generation_config only lists <|endoftext|>, so they ran on past <|im_end|>
+        self.eos_ids = [151645, 151643]
+
+
     def apply_lora(self, conf):
         if conf.decoder.apply_lora:
             lora_config = LoraConfig(
@@ -123,7 +126,7 @@ class Qwen3(torch.nn.Module):
     def generate(self, model_inputs, num_beams=None, do_sample=None, max_new_tokens=100, **kwargs):
         # num_beams, do_sample and other generation options (kwargs, e.g. temperature) left as None keep the decoder's
         # generation_config (Qwen3: sampling with temperature 0.6, top-p 0.95, top-k 20), as the earlier runs used
-        options = {'num_beams': num_beams, 'do_sample': do_sample, **kwargs}
+        options = {'num_beams': num_beams, 'do_sample': do_sample, 'eos_token_id': self.eos_ids, **kwargs}
         generated_ids = self.model.generate(
             inputs_embeds=model_inputs['input_embeddings'].to(dtype=self.model.dtype, device=self.model.device),
             attention_mask=model_inputs['attention_mask'].to(dtype=self.model.dtype, device=self.model.device),
@@ -138,7 +141,8 @@ class Llama3(Qwen3):
     def __init__(self, conf):
         super().__init__(conf)
         self.tokenizer.pad_token_id = 128004
-        self.model.generation_config.pad_token_id = 128004 
+        self.model.generation_config.pad_token_id = 128004
+        self.eos_ids = None  # keep the Llama generation_config's eos tokens
         self.im_start = 128007 # not necessarily the im start (some models dont have it) used to define what to mask during loss computation
         self.image = 128256 # used to find where to put image tokens
         if len(self.tokenizer) <= 128256:

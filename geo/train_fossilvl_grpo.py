@@ -165,7 +165,7 @@ def prompt_embeddings(decoder, project, features, prompt):
 
 
 def eos_ids(decoder):
-    ids = decoder.model.generation_config.eos_token_id
+    ids = getattr(decoder, 'eos_ids', None) or decoder.model.generation_config.eos_token_id
     return [ids] if isinstance(ids, int) else list(ids)
 
 
