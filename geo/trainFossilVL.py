@@ -344,4 +344,10 @@ if __name__ == '__main__':
                 save_checkpoint(model, os.path.join(conf.save_path, f'best_checkpoint.pt'), model_state_dict)
 
             save_checkpoint(model, os.path.join(conf.save_path, f'last_checkpoint.pt'), model_state_dict)
+
+    if torch.distributed.is_initialized():
+        # NCCL collectives are asynchronous: without this, the other ranks reach the end of the script and exit with
+        # their last get_model_state_dict gathers still in flight, and rank 0 waits for them until the NCCL timeout
+        torch.distributed.barrier()
+        torch.distributed.destroy_process_group()
         
