@@ -120,19 +120,17 @@ class Qwen3(torch.nn.Module):
             
             )
 
-    def generate(self, model_inputs, num_beams, do_sample):
+    def generate(self, model_inputs, num_beams=None, do_sample=None, max_new_tokens=100, **kwargs):
+        # num_beams, do_sample and other generation options (kwargs, e.g. temperature) left as None keep the decoder's
+        # generation_config (Qwen3: sampling with temperature 0.6, top-p 0.95, top-k 20), as the earlier runs used
+        options = {'num_beams': num_beams, 'do_sample': do_sample, **kwargs}
         generated_ids = self.model.generate(
             inputs_embeds=model_inputs['input_embeddings'].to(dtype=self.model.dtype, device=self.model.device),
             attention_mask=model_inputs['attention_mask'].to(dtype=self.model.dtype, device=self.model.device),
-            max_new_tokens=100,
+            max_new_tokens=max_new_tokens,
+            **{k: v for k, v in options.items() if v is not None},
         )
-        generated = self.tokenizer.decode(
-            generated_ids[0], 
-            skip_special_tokens=True, 
-            do_sample=do_sample, 
-            num_beams=num_beams,
-            
-            ).strip("\n")
+        generated = self.tokenizer.decode(generated_ids[0], skip_special_tokens=True).strip("\n")
         return generated
         
 

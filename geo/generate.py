@@ -15,6 +15,9 @@ if __name__ == '__main__':
     parser.add_argument('--max', default=None, help='number of captions to generate', type=int)
     parser.add_argument('--ckpt', choices=['best', 'last'], help='checkpoint to load', required=True)
     parser.add_argument('--campo', default=None, choices=['classification', 'texture', 'porosity', 'diagenesis', 'composition'])
+    # unset: the decoder's generation_config (Qwen3: sampling, temperature 0.6, top-p 0.95, top-k 20), as earlier runs
+    parser.add_argument('--num_beams', default=None, type=int, help='beam search width (default: the decoder\'s)')
+    parser.add_argument('--do_sample', default=None, choices=['true', 'false'], help='sample or not (default: the decoder\'s)')
 
     args = parser.parse_args()
   
@@ -59,7 +62,8 @@ if __name__ == '__main__':
         target = batch['conversation'][0][1]['content']
         # the sample's size picks the encoder input size, as in training
         output = model.generate([image], prompt, size=batch['size'][0] if 'size' in batch else None,
-                                scale=batch['scale'][0] if 'scale' in batch else None)
+                                scale=batch['scale'][0] if 'scale' in batch else None, num_beams=args.num_beams,
+                                do_sample=None if args.do_sample is None else args.do_sample == 'true')
         results['generated'].append({'reference': target, 'prediction': output, 'prompt': prompt, 'image': image})
 
         i += 1

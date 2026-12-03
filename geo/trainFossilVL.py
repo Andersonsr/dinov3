@@ -15,25 +15,40 @@ from torch.distributed.checkpoint.state_dict import StateDictOptions
 
 
 
-def train_epoch(model, optim, loader, epoch): 
+def train_epoch(model, optim, loader, epoch, max_grad_norm=None):
     bar = not torch.accelerator.is_available() or torch.cuda.current_device() == 0
     if bar:
         pbar = tqdm(total=len(loader), desc=f"training progress epoch: {epoch}")
 
+    # the parameters trained in this stage (requires_grad changes between the stages, not within an epoch)
+    trainable = [p for group in optim.param_groups for p in group['params'] if p.requires_grad]
     epoch_loss = []
+    skipped = 0
     for batch in loader:
         # print(batch.keys())
         optim.zero_grad()
         output = model(batch)
         output.loss.backward()
-        optim.step()
-                    
-        epoch_loss.append(output.loss.detach().cpu().item())
+        # NaN guard: the gradient norm over all ranks (FSDP reduces it across them, so every rank takes the same
+        # decision); a step with a non-finite norm (NaN/inf loss or gradients) is skipped, as one would otherwise
+        # spread NaN to every weight through AdamW. Gradients are also clipped to max_grad_norm when it is set
+        norm = torch.nn.utils.clip_grad_norm_(trainable, max_grad_norm or float('inf'))
+        norm = norm.full_tensor() if hasattr(norm, 'full_tensor') else norm
+        if not torch.isfinite(norm):
+            optim.zero_grad()
+            skipped += 1
+        else:
+            optim.step()
+            epoch_loss.append(output.loss.detach().cpu().item())
         # print('loss', output.loss)
         if bar:
             pbar.update(1)
-        
-    return sum(epoch_loss)/len(epoch_loss)
+            if skipped:
+                pbar.set_postfix(skipped_steps=skipped)
+
+    if skipped:
+        print(f'epoch {epoch}: skipped {skipped}/{len(loader)} steps with non-finite gradients')
+    return sum(epoch_loss)/len(epoch_loss) if epoch_loss else float('nan')
 
 
 def val_epoch(model, loader):
@@ -258,7 +273,16 @@ if __name__ == '__main__':
         model.encoder = model.encoder.to(device)
         model = model.to(device)
 
-    optim = AdamW(model.parameters(), lr=conf.train.stage1.learning_rate)    
+    # the projection (and the scale embedding, the rest of the visual bridge) learns at lr * projection_lr_multiplier,
+    # the other parameters at lr; lr_multiplier stays in the groups so stage 2 keeps the ratio
+    bridge = [model.projection] + ([model.scale_embedding] if model.scale_embedding is not None else [])
+    bridge_ids = {id(p) for module in bridge for p in module.parameters()}
+    multiplier = conf.train.get('projection_lr_multiplier', 1.0)
+    max_grad_norm = conf.train.get('max_grad_norm', 1.0)
+    groups = [{'params': [p for p in model.parameters() if id(p) not in bridge_ids], 'lr_multiplier': 1.0},
+              {'params': [p for p in model.parameters() if id(p) in bridge_ids], 'lr_multiplier': multiplier}]
+    optim = AdamW([dict(g, lr=conf.train.stage1.learning_rate * g['lr_multiplier']) for g in groups])
+    print(f'projection lr multiplier {multiplier}, gradient clipping at {max_grad_norm}')
     log = {'training loss': [], 'validation loss': []}
 
     # STAGE 1
@@ -278,7 +302,7 @@ if __name__ == '__main__':
             train_loader.batch_sampler.set_epoch(epoch)
             val_loader.batch_sampler.set_epoch(epoch)
 
-        train_loss = train_epoch(model, optim, train_loader, epoch)
+        train_loss = train_epoch(model, optim, train_loader, epoch, max_grad_norm)
         val_loss = val_epoch(model, val_loader)
         log['training loss'].append(train_loss)
         log['validation loss'].append(val_loss)
@@ -303,7 +327,7 @@ if __name__ == '__main__':
         model.decoder.model.enable_adapters()
 
     for group in optim.param_groups:
-        group['lr'] = conf.train.stage2.learning_rate
+        group['lr'] = conf.train.stage2.learning_rate * group['lr_multiplier']
 
     print('STAGE 2')
     model.trainable_params()
@@ -314,7 +338,7 @@ if __name__ == '__main__':
             train_loader.batch_sampler.set_epoch(epoch)
             val_loader.batch_sampler.set_epoch(epoch)
 
-        train_loss = train_epoch(model, optim, train_loader, epoch)
+        train_loss = train_epoch(model, optim, train_loader, epoch, max_grad_norm)
         val_loss = val_epoch(model, val_loader)
         epoch += 1
         

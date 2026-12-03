@@ -14,13 +14,15 @@ decoder:
   # name: "Qwen/Qwen3-4B-Thinking-2507"
   # name: "Qwen/Qwen3-0.6B"
   name: "/path/to/cluster_home/data/checkpoint/finetuning/qwen3-0.6B/"
-  lora_rank: 4
+  lora_rank: 16
   lora_alpha : 32
   apply_lora: False
 multimodal: 'qformer:32' # mapper:<k>, merger:<s>, projector, attention:<k>, qformer:<queries>[:<layers>[:<width>]]
 scale_token: False # learned visual token with the physical scale of each image (needs data.scale_field)
 train:
   batch_size: 16
+  max_grad_norm: 1.0 # clip gradients to this norm (null: no clipping); steps with NaN/inf gradients are always skipped
+  projection_lr_multiplier: 1.0 # the projection (and scale embedding) learns at learning_rate * this, in both stages
   stage1:
     # train the multi modal bridge only
     learning_rate: 0.001
