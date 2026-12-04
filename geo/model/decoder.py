@@ -39,6 +39,16 @@ class Qwen3(torch.nn.Module):
         # generation stops at the end of the assistant turn (<|im_end|>) or at <|endoftext|>; base models'
         # generation_config only lists <|endoftext|>, so they ran on past <|im_end|>
         self.eos_ids = [151645, 151643]
+        # base models (e.g. Qwen3-4B-Base) leave <|im_end|> untrained: its embedding, which is also its output row
+        # (tied), is bit-identical to ~450 unused tokens, so its logit always ties with theirs and generation never
+        # picks it (argmax takes the lowest tied id). Give it the trained <|endoftext|> row, the token base models
+        # already end texts with. Chat models have their own <|im_end|> row and are left as they are.
+        weights = {id(e.weight): e.weight.data for e in (self.model.get_input_embeddings(),
+                                                           self.model.get_output_embeddings())}  # one if tied
+        for weight in weights.values():
+            if (weight == weight[151645]).all(dim=1).sum() > 1:
+                weight[151645] = weight[151643]
+                print('decoder: <|im_end|> had an untrained (shared) row, initialized from <|endoftext|>')
 
 
     def apply_lora(self, conf):
