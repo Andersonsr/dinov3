@@ -7,6 +7,7 @@ import torch
 import os
 import json
 from tqdm import tqdm
+import wandb
 from torch.distributed.fsdp import MixedPrecisionPolicy
 from torch.utils.data import DataLoader
 from torch.utils.data import ConcatDataset
@@ -15,7 +16,7 @@ from torch.distributed.checkpoint.state_dict import StateDictOptions
 
 
 
-def train_epoch(model, optim, loader, epoch, max_grad_norm=None):
+def train_epoch(model, optim, loader, epoch, max_grad_norm=None, run=None):
     bar = not torch.accelerator.is_available() or torch.cuda.current_device() == 0
     if bar:
         pbar = tqdm(total=len(loader), desc=f"training progress epoch: {epoch}")
@@ -24,7 +25,7 @@ def train_epoch(model, optim, loader, epoch, max_grad_norm=None):
     trainable = [p for group in optim.param_groups for p in group['params'] if p.requires_grad]
     epoch_loss = []
     skipped = 0
-    for batch in loader:
+    for i, batch in enumerate(loader):
         # print(batch.keys())
         optim.zero_grad()
         output = model(batch)
@@ -40,6 +41,10 @@ def train_epoch(model, optim, loader, epoch, max_grad_norm=None):
         else:
             optim.step()
             epoch_loss.append(output.loss.detach().cpu().item())
+        if run is not None:  # rank 0's loss; the norm and the skip decision are the same on every rank
+            run.log({'train/step': epoch * len(loader) + i, 'train/loss': output.loss.detach().cpu().item(),
+                     'train/grad_norm': norm.item(), 'train/skipped_steps': skipped,
+                     **{f'train/lr_group{k}': g['lr'] for k, g in enumerate(optim.param_groups)}})
         # print('loss', output.loss)
         if bar:
             pbar.update(1)
@@ -285,6 +290,21 @@ if __name__ == '__main__':
     print(f'projection lr multiplier {multiplier}, gradient clipping at {max_grad_norm}')
     log = {'training loss': [], 'validation loss': []}
 
+    # wandb (login and project come from the cluster's environment, e.g. WANDB_PROJECT; WANDB_MODE=disabled turns it
+    # off): only global rank 0 logs, the run is named after the save folder
+    run = None
+    if not torch.distributed.is_initialized() or torch.distributed.get_rank() == 0:
+        run = wandb.init(name=os.path.basename(os.path.normpath(conf.save_path)), dir=conf.save_path,
+                         config=OmegaConf.to_container(conf, resolve=True))
+        run.define_metric('train/step')
+        run.define_metric('train/*', step_metric='train/step')
+        run.define_metric('epoch')
+        run.define_metric('epoch/*', step_metric='epoch')
+
+    def log_epoch(stage, train_loss, val_loss):
+        if run is not None:
+            run.log({'epoch': epoch, 'epoch/stage': stage, 'epoch/train_loss': train_loss, 'epoch/val_loss': val_loss})
+
     # STAGE 1
     for name, param in model.decoder.named_parameters():
         param.requires_grad = False
@@ -302,10 +322,11 @@ if __name__ == '__main__':
             train_loader.batch_sampler.set_epoch(epoch)
             val_loader.batch_sampler.set_epoch(epoch)
 
-        train_loss = train_epoch(model, optim, train_loader, epoch, max_grad_norm)
+        train_loss = train_epoch(model, optim, train_loader, epoch, max_grad_norm, run)
         val_loss = val_epoch(model, val_loader)
         log['training loss'].append(train_loss)
         log['validation loss'].append(val_loss)
+        log_epoch(1, train_loss, val_loss)
         epoch += 1
 
     # STAGE 2 PREP
@@ -338,8 +359,9 @@ if __name__ == '__main__':
             train_loader.batch_sampler.set_epoch(epoch)
             val_loader.batch_sampler.set_epoch(epoch)
 
-        train_loss = train_epoch(model, optim, train_loader, epoch, max_grad_norm)
+        train_loss = train_epoch(model, optim, train_loader, epoch, max_grad_norm, run)
         val_loss = val_epoch(model, val_loader)
+        log_epoch(2, train_loss, val_loss)
         epoch += 1
         
         log['training loss'].append(train_loss)
@@ -368,6 +390,9 @@ if __name__ == '__main__':
                 save_checkpoint(model, os.path.join(conf.save_path, f'best_checkpoint.pt'), model_state_dict)
 
             save_checkpoint(model, os.path.join(conf.save_path, f'last_checkpoint.pt'), model_state_dict)
+
+    if run is not None:
+        run.finish()
 
     if torch.distributed.is_initialized():
         # NCCL collectives are asynchronous: without this, the other ranks reach the end of the script and exit with

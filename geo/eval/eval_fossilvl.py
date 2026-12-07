@@ -50,8 +50,9 @@ def labels_by_reference(path):
     return index
 
 
-def load_setting(path, index, max_samples=None):
-    """Samples of one setting with references, predictions and labels; counts of what was skipped and why."""
+def load_setting(path, index, max_samples=None, categories=None):
+    """Samples of one setting with references, predictions and labels (only those of the given categories, when
+    set); counts of what was skipped and why."""
     with open(path, 'r', encoding='utf-8') as f:
         data = json.load(f)
     if 'generated' in data:
@@ -82,6 +83,8 @@ def load_setting(path, index, max_samples=None):
                 continue
             labels = json.loads(next(iter(options)))
         labels = normalize_labels(labels)
+        if categories:
+            labels = {c: vs for c, vs in labels.items() if c in categories}
         if not labels:
             skipped['no labels'] += 1
             continue
@@ -163,6 +166,7 @@ def render_report(summary):
              f"Judge `{s['judge']}`, threshold {s['threshold']}. A label counts as found when the judge's P(yes) that "
              'the description states it is at least the threshold. "Refs recall" is the same measure on the reference '
              'descriptions of the same samples: the ceiling set by the judge.', '',
+             f"Categories judged: {', '.join(s['categories']) if isinstance(s['categories'], list) else 'all'}.", '',
              '| Setting | Samples | Labels | Label recall [95% CI] | Mean P(yes) | Per-sample recall '
              '| Samples with all labels | Refs recall |',
              '|---|---|---|---|---|---|---|---|']
@@ -208,6 +212,10 @@ def main():
                         help='do not judge the reference descriptions (the judge ceiling)')
     parser.add_argument('--bootstrap', default=1000, type=int, help='bootstrap resamples for the 95%% interval')
     parser.add_argument('--max', default=None, type=int, help='only the first N samples of every input')
+    parser.add_argument('--categories', nargs='+', default=None,
+                        help='judge only the labels of these categories (default: all), e.g. '
+                             '"Constituintes Principais" "Constituintes Secundários" "Comp. Atual do Elemento"; '
+                             'samples left without labels are skipped')
     args = parser.parse_args()
 
     settings = {}
@@ -221,17 +229,24 @@ def main():
                 found = sorted(f for f in os.listdir(run) if f.startswith('generated_captions'))
                 sys.exit(f'{path} not found; {run} has {found or "no generated_captions files"} '
                          '(see --split, --campo, --ckpt)')
-        else:
+        elif os.path.isfile(path):
             run = os.path.dirname(os.path.abspath(path))
+        else:
+            sys.exit(f'{path} not found (neither a run folder nor a generated captions file)')
         name = name or os.path.basename(os.path.abspath(run))
         if name in settings:
             sys.exit(f'two settings named {name!r} ({settings[name]} and {path}): use name=path')
         settings[name] = path
 
     index = labels_by_reference(args.labels)
+    if args.categories:  # a misspelled category would silently drop every label of it
+        known = {c for options in index.values() for labels in options for c in json.loads(labels)}
+        unknown = [c for c in args.categories if c not in known]
+        if unknown:
+            sys.exit(f'unknown categories {unknown}; the labels file has {sorted(known)}')
     loaded = {}
     for name, path in settings.items():
-        samples, skipped = load_setting(path, index, args.max)
+        samples, skipped = load_setting(path, index, args.max, args.categories)
         loaded[name] = (samples, skipped)
         print(f'{name}: {len(samples)} samples' + (f' (skipped: {skipped})' if skipped else ''))
 
@@ -261,12 +276,13 @@ def main():
 
         score_pairs(judge, todo, args.batch_size, on_batch=progress)
 
-    summary = {'judge': args.judge, 'threshold': args.threshold, 'labels_file': args.labels, 'settings': {}}
+    summary = {'judge': args.judge, 'threshold': args.threshold, 'labels_file': args.labels,
+               'categories': args.categories or 'all', 'settings': {}}
     for name, (samples, skipped) in loaded.items():
         result = evaluate(samples, cache, args.threshold, args.bootstrap, args.judge_refs)
         with open(os.path.join(args.out_dir, f'{name}.json'), 'w', encoding='utf-8') as f:
             json.dump({'input': settings[name], 'judge': args.judge, 'threshold': args.threshold,
-                       'skipped': skipped, **result}, f, ensure_ascii=False, indent=2)
+                       'categories': args.categories or 'all', 'skipped': skipped, **result}, f, ensure_ascii=False, indent=2)
         summary['settings'][name] = {'input': settings[name], 'skipped': skipped,
                                      **{k: v['summary'] for k, v in result.items()}}
 

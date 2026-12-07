@@ -70,12 +70,12 @@ if __name__ == '__main__':
         per_device_train_batch_size=8,
         gradient_accumulation_steps=2,
         num_train_epochs=2,
-        warmup_ratio=0.03,
-        scheduler_type='cosine',
+        warmup_steps=0.03,
+        lr_scheduler_type='cosine',
         packing=True,
         resume_from_checkpoint=True,
         save_total_limit=10,
-        ddp_find_unused_parameters=False,
+        sddp_find_unused_parameters=False,
         # fsdp="full_shard",
     )
 
