@@ -1,11 +1,12 @@
 """
-Builds a VQA version of a conversation split (steps.md) from the templates of geo/vqa_templates.json.
+Builds a VQA version of a conversation split (steps.md) from the templates of geo/vqa_templates_rev.json.
 
 For every sample (image x description type) of the input split it writes:
     description      the sample's reference description, with an instruction drawn from the field's 'train' (or, with
                      --instructions test, 'test') list instead of the single original one
     yes_no           --yes_no questions about labels of the sample's field; answers alternate Sim./Não. (balanced),
-                     each question on a random category that can produce it
+                     each question on a random category that can produce it. Composition samples instead follow the
+                     guidelines of steps.md (composition_questions), built over the whole split
     multiple_choice  --multiple_choice questions, each on a random category: one label of the sample and up to three
                      distractors of the same category, options shuffled
 
@@ -33,8 +34,11 @@ from collections import Counter, defaultdict
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'eval'))
 from judge_reliability import ROLE_SWAP, label_parts, normalize_labels  # noqa: E402
 
-TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vqa_templates.json')
+TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vqa_templates_rev.json')
 NOT_A_VALUE = {'Tipo(s) de Poro(s)': {'Sem Porosidade'}}  # labels that cannot fill the category's templates
+SIZE, COMPOSITION = 'Tamanho do Elemento', 'Comp. Atual do Elemento'
+SIZE_ORDER = ['muito pequeno', 'pequeno', 'médio', 'grande']  # 'Pequeno: 0,2-0,5 cm' -> 1
+SKIP_COMPOSITION = {'Calcita'}  # in ~98% of the samples with the category: never asked about
 
 
 def clean_value(category, value):
@@ -117,6 +121,88 @@ def yes_no_questions(sample, labels, n, templates, pools, rng):
     return out
 
 
+def size_rank(value):
+    name = value.split(':')[0].strip().lower()
+    return SIZE_ORDER.index(name) if name in SIZE_ORDER else None
+
+
+def composition_questions(data, templates, rng):
+    """Yes/no questions of the composition samples (steps.md), built over the whole split because the balance is
+    per value: {index in data: [conversations]}.
+        constituents  each label asked in its own role (Sim.) and in the other role (Não., role swap); values in both
+                      roles are skipped; capped to twice the questions of the other categories together
+        size          several sizes: the largest / smallest size (Sim.) and another size of the sample (Não.);
+                      one size: that size (Sim.) and the size two steps away (Não., never an adjacent one); the
+                      single-size questions are then balanced per value
+        composition   every value but Calcita, with the single- or multi-valued templates by the sample's number of
+                      values; as many Não. (other samples without the value, one per sample) as Sim. per value"""
+    cats = templates['categories']
+
+    def ask(i, category, value, yes, key='templates'):
+        question = rng.choice(cats[category][key]).format(valor=value)
+        answer = templates['answers']['yes' if yes else 'no']
+        return i, conversation(data[i], question, answer, 'yes_no', category, value if yes else None)
+
+    indices = [i for i, s in enumerate(data) if s.get('campo') == 'composition']
+    labels = {i: sample_labels(data[i]) for i in indices}
+
+    pairs = defaultdict(list)  # role -> (Sim., Não.) of each label of that role, kept or dropped together
+    for i in indices:
+        for role, other in ROLE_SWAP.items():
+            for value in labels[i].get(role, []):
+                if value not in labels[i].get(other, []):
+                    pairs[role].append((ask(i, role, value, True), ask(i, other, value, False)))
+
+    others = []
+    size_names = {}  # rank -> label text, for the negatives of single-size samples
+    for i in indices:
+        for value in labels[i].get(SIZE, []):
+            if size_rank(value) is not None:
+                size_names.setdefault(size_rank(value), value)
+    single = defaultdict(lambda: ([], []))  # value -> (Sim. questions, Não. questions)
+    for i in indices:
+        ranked = sorted((size_rank(v), v) for v in labels[i].get(SIZE, []) if size_rank(v) is not None)
+        if len(ranked) > 1:
+            for key, target, rest in (('largest', ranked[-1], ranked[:-1]), ('smallest', ranked[0], ranked[1:])):
+                others += [ask(i, SIZE, target[1], True, key), ask(i, SIZE, rng.choice(rest)[1], False, key)]
+        elif ranked:
+            rank, value = ranked[0]
+            single[value][0].append(ask(i, SIZE, value, True))
+            negative = rank + 2 if rank + 2 < len(SIZE_ORDER) else rank - 2
+            if negative in size_names:
+                single[size_names[negative]][1].append(ask(i, SIZE, size_names[negative], False))
+    for value in sorted(single):
+        yes, no = single[value]
+        n = min(len(yes), len(no))
+        others += rng.sample(yes, n) + rng.sample(no, n)
+
+    with_values = [i for i in indices if labels[i].get(COMPOSITION)]
+    key = {i: 'multiple' if len(labels[i][COMPOSITION]) > 1 else 'templates' for i in with_values}
+    used = set()  # samples that already got a composition Não.
+    for value in sorted({v for i in with_values for v in labels[i][COMPOSITION]} - SKIP_COMPOSITION):
+        yes = [i for i in with_values if value in labels[i][COMPOSITION]]
+        no = [i for i in with_values if value not in labels[i][COMPOSITION] and i not in used]
+        n = min(len(yes), len(no))
+        others += [ask(i, COMPOSITION, value, True, key[i]) for i in rng.sample(yes, n)]
+        for i in rng.sample(no, n):
+            used.add(i)
+            others.append(ask(i, COMPOSITION, value, False, key[i]))
+
+    # as many pairs of each role, so each constituent category gets as many Sim. (its labels) as Não. (the other
+    # role's labels); 4 questions per pair of pairs, up to twice the number of size and composition questions
+    n = min(2 * len(others) // 4, *(len(pairs[role]) for role in ROLE_SWAP))
+    kept = []
+    for role in ROLE_SWAP:
+        rng.shuffle(pairs[role])
+        kept += [q for pair in pairs[role][:n] for q in pair]
+    print(f'composition yes/no: {len(kept)} of {2 * sum(map(len, pairs.values()))} constituent questions kept '
+          f'(cap: twice the {len(others)} size and composition questions)')
+    out = defaultdict(list)
+    for i, question in others + kept:
+        out[i].append(question)
+    return out
+
+
 def multiple_choice_questions(sample, labels, n, templates, pools, rng):
     fmt = templates['format']
     cats = [c for c, t in templates['categories'].items()
@@ -146,8 +232,10 @@ def main():
     p.add_argument('--templates', default=TEMPLATES)
     p.add_argument('--instructions', default='train', choices=['train', 'test'],
                    help="description instructions: the 'train' list, or the held-out 'test' list (evaluation sets)")
-    p.add_argument('--yes_no', default=1, type=int, help='yes/no questions per sample')
-    p.add_argument('--multiple_choice', default=1, type=int, help='multiple-choice questions per sample')
+    p.add_argument('--yes_no', default=1, type=int,
+                   help='yes/no questions per sample; composition samples follow the rules of steps.md instead '
+                        '(any value > 0 enables them)')
+    p.add_argument('--multiple_choice', default=0, type=int, help='multiple-choice questions per sample')
     p.add_argument('--no_descriptions', action='store_true', help='questions only (e.g. a VQA evaluation set)')
     p.add_argument('--campos', nargs='+', default=None, help='description types to keep (default: all)')
     p.add_argument('--seed', default=0, type=int)
@@ -165,8 +253,9 @@ def main():
     categories = set(templates['yes_no']['categories']) | set(templates['multiple_choice']['categories'])
     pools = value_pools(data, categories)
     rng = random.Random(args.seed)
+    composition = composition_questions(data, templates['yes_no'], rng) if args.yes_no > 0 else {}
     out, skipped = [], Counter()
-    for sample in data:
+    for index, sample in enumerate(data):
         campo = sample.get('campo')
         reference = sample['conversation'][1]['content'] if len(sample.get('conversation', [])) > 1 else None
         if not args.no_descriptions:
@@ -178,8 +267,11 @@ def main():
                 instruction = rng.choice(templates['description'][campo][args.instructions])
                 out.append(conversation(sample, instruction, reference, 'description'))
         labels = sample_labels(sample)
-        if labels:
+        if campo == 'composition':
+            out += composition.get(index, [])
+        elif labels:
             out += yes_no_questions(sample, labels, args.yes_no, templates['yes_no'], pools, rng)
+        if labels:
             out += multiple_choice_questions(sample, labels, args.multiple_choice, templates['multiple_choice'],
                                              pools, rng)
 
@@ -199,6 +291,12 @@ def main():
         print(f'  {campo}: {dict(counts)}')
     if answers:
         print(f'yes/no answers: {dict(answers)}')
+    by_category = defaultdict(Counter)
+    for s in out:
+        if s['task'] == 'yes_no' and s.get('campo') == 'composition':
+            by_category[s['category']][s['conversation'][1]['content']] += 1
+    for category, counts in by_category.items():
+        print(f'  composition {category}: {dict(counts)}')
     if options:
         print(f'multiple-choice options: {dict(sorted(options.items()))}')
     print(f'saved to {args.out}')

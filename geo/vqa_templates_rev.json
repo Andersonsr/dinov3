@@ -50,7 +50,11 @@
       ],
       "test": [
         "Qual é a composição da rocha mostrada nesta imagem microscópica?",
-        "Como é a composição desta rocha, observando a lâmina?"
+        "Como é a composição desta rocha, observando a lâmina?",
+        "Que composição a rocha apresenta? Descreva com base na fotomicrografia.",
+        "A partir desta imagem de microscopia, descreva a composição da amostra.",
+        "Apresente uma descrição da composição da rocha vista nesta lâmina"
+
       ]
     },
     "texture": {
@@ -85,11 +89,15 @@
         "Observe a lâmina delgada e descreva sua porosidade.",
         "Faça uma descrição da porosidade da rocha.",
         "Descreva o espaço poroso da amostra vista ao microscópio.",
-        "Descreva a porosidade desta rocha carbonática com base na imagem."
+        "Descreva a porosidade desta rocha carbonática com base na imagem.",
+        "Caracterize a porosidade da amostra com base na fotomicrografia."
       ],
       "test": [
         "Descreva o sistema poroso observado nesta lâmina delgada.",
-        "Examine a fotomicrografia e descreva a porosidade da amostra."
+        "Examine a fotomicrografia e descreva a porosidade da amostra.",
+        "Observando esta fotomicrografia, como você descreveria a porosidade da rocha?",
+        "A partir desta imagem de microscopia, relate a porosidade da rocha.",
+        "Apresente uma descrição da porosidade da amostra vista nesta lâmina."
       ]
     },
     "diagenesis": {
@@ -150,6 +158,16 @@
           "O tamanho dos elementos é \"{valor}\"?",
           "Os elementos desta lâmina têm tamanho \"{valor}\"?",
           "O tamanho dos elementos se enquadra em \"{valor}\"?"
+        ],
+        "largest": [
+          "O maior tamanho dos elementos é \"{valor}\"?",
+          "Os maiores elementos desta lâmina têm tamanho \"{valor}\"?",
+          "O tamanho dos maiores elementos se enquadra em \"{valor}\"?"
+        ],
+        "smallest": [
+          "O menor tamanho dos elementos é \"{valor}\"?",
+          "Os menores elementos desta lâmina têm tamanho \"{valor}\"?",
+          "O tamanho dos menores elementos se enquadra em \"{valor}\"?"
         ]
       },
       "Comp. Atual do Elemento": {
@@ -158,6 +176,11 @@
           "A composição atual dos elementos é \"{valor}\"?",
           "Os elementos são atualmente compostos de \"{valor}\"?",
           "Os elementos desta lâmina estão hoje constituídos por \"{valor}\"?"
+        ],
+        "multiple": [
+          "Algum dos elementos desta lâmina é constituído por \"{valor}\"?",
+          "Há elementos atualmente compostos de \"{valor}\" nesta lâmina?",
+          "Parte dos elementos desta lâmina é constituída por \"{valor}\"?"
         ]
       },
       "Estrutura/Textura": {
