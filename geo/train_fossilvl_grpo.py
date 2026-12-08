@@ -401,8 +401,13 @@ def run_policy(env, args):
     model.projection.requires_grad_(not args.freeze_projection)
     if model.scale_embedding is not None:
         model.scale_embedding.requires_grad_(not args.freeze_projection)  # part of the visual bridge
-    if not hasattr(model.decoder.model, 'peft_config'):
-        model.decoder.requires_grad_(True)  # with LoRA only the adapters stay trainable
+    if hasattr(model.decoder.model, 'peft_config'):
+        # only the adapters train; an adapter loaded with the decoder (e.g. from continued pre-training) comes in frozen
+        for name, param in model.decoder.named_parameters():
+            if 'lora_' in name:
+                param.requires_grad_(True)
+    else:
+        model.decoder.requires_grad_(True)
     params = [p for p in model.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW(params, lr=args.lr, weight_decay=args.weight_decay)
 
@@ -430,6 +435,7 @@ def run_policy(env, args):
               f'categories: {sorted(dataset.pools)}; {steps_per_epoch} steps per epoch, '
               f'steps {start}-{total_steps}; {n_train:,} trainable parameters; policy ranks {env["policy_ranks"]}, '
               f'judge ranks {env["judge_ranks"]}', flush=True)
+        model.trainable_params()
     dist.broadcast_object_list([start, total_steps], src=env['policy_ranks'][0])  # tells the judges how long
     torch.manual_seed(args.seed + env['rank'])
 

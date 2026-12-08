@@ -115,7 +115,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--conf', '-c', type=str, default='geo/config/base.yaml')
     parser.add_argument('--save_path', '-s', type=str, default=None)
-    parser.add_argument('--config', '-w', type=str, default=None)
+    parser.add_argument('--encoder_config', '-w', type=str, default=None)
     parser.add_argument('--campos', '--campo', '-f', nargs='+', default=None,
                         help='description types to train on, e.g. composition porosity (default: all)')
     parser.add_argument('--average_local', default=False, action='store_true', help='average local patch embeddings')
@@ -129,8 +129,8 @@ if __name__ == '__main__':
     if args.save_path is not None:
         conf.save_path = args.save_path
 
-    if args.config is not None:
-        conf.encoder.config_path = args.config
+    if args.encoder_config is not None:
+        conf.encoder.config_path = args.encoder_config
 
     conf.encoder.average_patch = args.average_local
     for override in args.set:

@@ -1,0 +1,370 @@
+{
+  "_about": [
+    "Templates of the VQA dataset (steps.md). DRAFT for review: fix terms, delete awkward entries, move instructions between train and test.",
+    "description: instructions for the full description of each field (the conversation answer stays the reference description). 'train' instructions are sampled during training; 'test' instructions are never trained on and measure whether the model follows wording it has not seen. The first train instruction of each field is the original one of the dataset, so the current evaluation prompts stay in distribution.",
+    "Description instructions are generic on purpose: they never ask for a specific attribute (e.g. seleção, cimento), because many samples do not have it and the reference would not answer it.",
+    "yes_no: questions about one label category, with {valor} filled by a label of that category; the answer is answers.yes or answers.no. Positives: the sample's own labels; negatives: labels of the same category from other samples, and for constituents the sample's constituents of the other role.",
+    "multiple_choice: questions about one label category; the generator appends the options (format.option, joined by format.joiner) with exactly one label of the sample and distractors of the same category not annotated for it; the answer is format.answer of the correct option. Categories with fewer distinct values use fewer options.",
+    "field: the description type (campo) whose image and labels the questions use. Diagenesis has no question templates yet: Cimento and Eventos Diagenéticos are long composite strings that must be split into parts first.",
+    "Value cleaning needed in the generator: 'Tam. Modal do(s) Poro(s)' values end with ':' and some carry a numeric suffix ('Microporo: Menor que 0,0625mm: .05'), strip both; 'Sem Porosidade' is not a pore type, leave it out of the 'Tipo(s) de Poro(s)' questions (as answer and as distractor)."
+  ],
+  "description": {
+    "classification": {
+      "train": [
+        "Descreva as características da rocha de acordo com a imagem microscópica.",
+        "Classifique a rocha mostrada nesta imagem de lâmina delgada.",
+        "Qual é a litologia microscópica desta lâmina? Descreva-a.",
+        "Com base na imagem ao microscópio, descreva a classificação da rocha.",
+        "Descreva o tipo de rocha observado nesta lâmina delgada.",
+        "Que rocha é esta? Descreva sua classificação a partir da imagem microscópica.",
+        "Faça a classificação litológica da rocha nesta imagem.",
+        "Observe a lâmina e descreva a qual litologia a rocha pertence.",
+        "Descreva a litologia da amostra vista ao microscópio.",
+        "Identifique e descreva a classificação da rocha nesta fotomicrografia.",
+        "A partir desta imagem de microscopia, como a rocha é classificada?",
+        "Descreva brevemente a classificação petrográfica desta rocha.",
+        "Analise a imagem microscópica e descreva a classificação da rocha.",
+        "Qual a classificação da rocha observada nesta lâmina?",
+        "Descreva a rocha quanto à sua litologia, com base na imagem."
+      ],
+      "test": [
+        "Indique a litologia da rocha mostrada na imagem de microscópio.",
+        "Como você classificaria esta rocha, observando a lâmina delgada?",
+        "Descreva a classificação litológica desta amostra a partir da fotomicrografia.",
+        "Que litologia é observada nesta imagem microscópica?",
+        "Examine a lâmina e descreva o tipo de rocha."
+      ]
+    },
+    "composition": {
+      "train": [
+        "Descreva a composição da rocha de acordo com a imagem microscópica",
+        "Com base na imagem ao microscópio, descreva a composição da rocha.",
+        "Descreva a composição desta lâmina delgada.",
+        "Do que esta rocha é composta? Descreva a partir da imagem microscópica.",
+        "Analise a fotomicrografia e descreva a composição da amostra.",
+        "Descreva a composição da amostra vista ao microscópio.",
+        "Observe a lâmina delgada e descreva sua composição.",
+        "Faça uma descrição da composição desta rocha carbonática.",
+        "Descreva o que compõe a rocha nesta imagem de microscopia.",
+        "Identifique os constituintes da rocha e descreva sua composição."
+      ],
+      "test": [
+        "Qual é a composição da rocha mostrada nesta imagem microscópica?",
+        "Como é a composição desta rocha, observando a lâmina?"
+      ]
+    },
+    "texture": {
+      "train": [
+        "Descreva a textura da rocha de acordo com a imagem microscópica",
+        "Descreva a estrutura e a textura observadas nesta lâmina delgada.",
+        "Como é a textura desta rocha? Descreva com base na imagem microscópica.",
+        "Descreva o aspecto textural da rocha nesta imagem.",
+        "Com base na imagem ao microscópio, descreva a textura da amostra.",
+        "Analise a fotomicrografia e descreva a textura da rocha.",
+        "Descreva as características texturais desta rocha.",
+        "Observe a lâmina delgada e descreva sua estrutura e textura.",
+        "Que textura a rocha apresenta? Descreva a partir da imagem.",
+        "Faça uma descrição textural da amostra vista ao microscópio.",
+        "Descreva a textura da rocha nesta imagem de microscopia.",
+        "Identifique e descreva a textura da rocha mostrada.",
+        "Descreva os aspectos de textura e estrutura desta rocha carbonática."
+      ],
+      "test": [
+        "Qual é a textura da rocha mostrada nesta imagem microscópica?",
+        "Examine a fotomicrografia e descreva as feições texturais da amostra.",
+        "Como você descreveria a textura desta rocha observando a lâmina?"
+      ]
+    },
+    "porosity": {
+      "train": [
+        "Descreva a porosidade da rocha de acordo com a imagem microscópica",
+        "Com base na imagem ao microscópio, descreva a porosidade da amostra.",
+        "Descreva a porosidade observada nesta lâmina.",
+        "Analise a fotomicrografia e descreva a porosidade da rocha.",
+        "Como é a porosidade desta rocha? Descreva a partir da imagem.",
+        "Observe a lâmina delgada e descreva sua porosidade.",
+        "Faça uma descrição da porosidade da rocha.",
+        "Descreva o espaço poroso da amostra vista ao microscópio.",
+        "Descreva a porosidade desta rocha carbonática com base na imagem."
+      ],
+      "test": [
+        "Descreva o sistema poroso observado nesta lâmina delgada.",
+        "Examine a fotomicrografia e descreva a porosidade da amostra."
+      ]
+    },
+    "diagenesis": {
+      "train": [
+        "Descreva as características diageneticas da rocha de acordo com a imagem microscópica.",
+        "Quais eventos diagenéticos são visíveis nesta imagem? Descreva-os.",
+        "Com base na imagem ao microscópio, descreva a diagênese da rocha.",
+        "Descreva as feições diagenéticas observadas nesta lâmina.",
+        "Analise a fotomicrografia e descreva as feições diagenéticas da rocha.",
+        "Descreva os eventos diagenéticos presentes na amostra.",
+        "Que alterações diagenéticas a rocha sofreu? Descreva com base na imagem.",
+        "Descreva a diagênese da amostra vista ao microscópio.",
+        "Identifique e descreva os eventos de diagênese nesta rocha.",
+        "Descreva as alterações diagenéticas da rocha nesta lâmina.",
+        "Descreva as características diagenéticas desta rocha carbonática.",
+        "Descreva as transformações diagenéticas observadas na imagem.",
+        "Faça uma descrição da diagênese desta lâmina."
+      ],
+      "test": [
+        "Quais são as características diagenéticas da rocha mostrada nesta imagem microscópica?",
+        "Descreva a diagênese observada nesta lâmina delgada.",
+        "Examine a fotomicrografia e descreva os eventos diagenéticos da amostra."
+      ]
+    }
+  },
+  "yes_no": {
+    "answers": {"yes": "Sim.", "no": "Não."},
+    "categories": {
+      "litologia_microscopica": {
+        "field": "classification",
+        "templates": [
+          "A rocha desta lâmina é classificada como \"{valor}\"?",
+          "A litologia microscópica desta amostra é \"{valor}\"?",
+          "Esta imagem mostra uma rocha do tipo \"{valor}\"?"
+        ]
+      },
+      "Constituintes Principais": {
+        "field": "composition",
+        "templates": [
+          "\"{valor}\" é um dos constituintes principais desta lâmina?",
+          "A lâmina apresenta \"{valor}\" como constituinte principal?",
+          "Entre os constituintes principais da rocha está \"{valor}\"?",
+          "\"{valor}\" aparece como constituinte principal nesta imagem?"
+        ]
+      },
+      "Constituintes Secundários": {
+        "field": "composition",
+        "templates": [
+          "\"{valor}\" é um dos constituintes secundários desta lâmina?",
+          "A lâmina apresenta \"{valor}\" como constituinte secundário?",
+          "Entre os constituintes secundários da rocha está \"{valor}\"?",
+          "\"{valor}\" aparece como constituinte secundário nesta imagem?"
+        ]
+      },
+      "Tamanho do Elemento": {
+        "field": "composition",
+        "templates": [
+          "O tamanho dos elementos é \"{valor}\"?",
+          "Os elementos desta lâmina têm tamanho \"{valor}\"?",
+          "O tamanho dos elementos se enquadra em \"{valor}\"?"
+        ]
+      },
+      "Comp. Atual do Elemento": {
+        "field": "composition",
+        "templates": [
+          "A composição atual dos elementos é \"{valor}\"?",
+          "Os elementos são atualmente compostos de \"{valor}\"?",
+          "Os elementos desta lâmina estão hoje constituídos por \"{valor}\"?"
+        ]
+      },
+      "Estrutura/Textura": {
+        "field": "texture",
+        "templates": [
+          "A rocha apresenta estrutura/textura \"{valor}\"?",
+          "A lâmina mostra uma estrutura/textura \"{valor}\"?",
+          "\"{valor}\" descreve a estrutura ou a textura desta rocha?"
+        ]
+      },
+      "Seleção": {
+        "field": "texture",
+        "templates": [
+          "A seleção dos grãos desta lâmina é \"{valor}\"?",
+          "A rocha é \"{valor}\" quanto à seleção?",
+          "Quanto à seleção, a amostra pode ser descrita como \"{valor}\"?"
+        ]
+      },
+      "Empacotamento": {
+        "field": "texture",
+        "templates": [
+          "O empacotamento dos grãos é \"{valor}\"?",
+          "A rocha apresenta empacotamento \"{valor}\"?",
+          "Quanto ao empacotamento, a lâmina pode ser descrita como \"{valor}\"?"
+        ]
+      },
+      "Arranjo": {
+        "field": "texture",
+        "templates": [
+          "O arranjo dos grãos é \"{valor}\"?",
+          "A rocha apresenta arranjo \"{valor}\"?",
+          "Quanto ao arranjo, a amostra pode ser descrita como \"{valor}\"?"
+        ]
+      },
+      "Tipo Contato entre Partic.": {
+        "field": "texture",
+        "templates": [
+          "O contato entre as partículas é \"{valor}\"?",
+          "As partículas apresentam contato do tipo \"{valor}\"?",
+          "O tipo de contato entre os grãos desta lâmina é \"{valor}\"?"
+        ]
+      },
+      "Integridade das Conchas": {
+        "field": "texture",
+        "templates": [
+          "A integridade das conchas é \"{valor}\"?",
+          "As conchas desta lâmina estão \"{valor}\"?",
+          "Quanto à integridade, as conchas podem ser descritas como \"{valor}\"?"
+        ]
+      },
+      "Orientação das Conchas": {
+        "field": "texture",
+        "templates": [
+          "A orientação das conchas é \"{valor}\"?",
+          "Quanto à orientação, as conchas estão \"{valor}\"?",
+          "A orientação das conchas desta lâmina pode ser descrita como \"{valor}\"?"
+        ]
+      },
+      "Tipo(s) de Poro(s)": {
+        "field": "porosity",
+        "templates": [
+          "A rocha apresenta porosidade \"{valor}\"?",
+          "Há poros do tipo \"{valor}\" nesta lâmina?",
+          "\"{valor}\" é um dos tipos de poro observados?"
+        ]
+      },
+      "Estimativa Visual": {
+        "field": "porosity",
+        "templates": [
+          "A estimativa visual da porosidade é de \"{valor}\"?",
+          "A porosidade desta lâmina está na faixa de \"{valor}\"?",
+          "A rocha tem porosidade estimada em \"{valor}\"?"
+        ]
+      },
+      "Tam. Modal do(s) Poro(s)": {
+        "field": "porosity",
+        "templates": [
+          "O tamanho modal dos poros é \"{valor}\"?",
+          "Os poros desta lâmina têm tamanho modal \"{valor}\"?",
+          "Os poros predominantes são do tamanho \"{valor}\"?"
+        ]
+      }
+    }
+  },
+  "multiple_choice": {
+    "format": {"option": "{letra}) {valor}", "joiner": "\n", "answer": "{letra}) {valor}", "letters": "abcd"},
+    "categories": {
+      "litologia_microscopica": {
+        "field": "classification",
+        "templates": [
+          "Qual é a litologia microscópica desta lâmina?",
+          "Como a rocha desta imagem é classificada?",
+          "Escolha a classificação correta da rocha:"
+        ]
+      },
+      "Constituintes Principais": {
+        "field": "composition",
+        "templates": [
+          "Qual das opções é um constituinte principal desta lâmina?",
+          "Qual destes elementos aparece como constituinte principal da rocha?",
+          "Assinale o constituinte principal presente na amostra:"
+        ]
+      },
+      "Constituintes Secundários": {
+        "field": "composition",
+        "templates": [
+          "Qual das opções é um constituinte secundário desta lâmina?",
+          "Qual destes elementos aparece como constituinte secundário da rocha?",
+          "Assinale o constituinte secundário presente na amostra:"
+        ]
+      },
+      "Tamanho do Elemento": {
+        "field": "composition",
+        "templates": [
+          "Qual é o tamanho dos elementos nesta lâmina?",
+          "Em qual faixa de tamanho os elementos se enquadram?",
+          "Escolha o tamanho dos elementos observados:"
+        ]
+      },
+      "Comp. Atual do Elemento": {
+        "field": "composition",
+        "templates": [
+          "Qual é a composição atual dos elementos?",
+          "De que os elementos são compostos atualmente?",
+          "Escolha a composição atual dos elementos desta lâmina:"
+        ]
+      },
+      "Estrutura/Textura": {
+        "field": "texture",
+        "templates": [
+          "Qual destas estruturas/texturas a rocha apresenta?",
+          "Assinale a estrutura ou textura observada na lâmina:",
+          "Qual das opções descreve a textura da rocha?"
+        ]
+      },
+      "Seleção": {
+        "field": "texture",
+        "templates": [
+          "Como é a seleção dos grãos nesta lâmina?",
+          "Qual é o grau de seleção da rocha?",
+          "Escolha a seleção observada na amostra:"
+        ]
+      },
+      "Empacotamento": {
+        "field": "texture",
+        "templates": [
+          "Como é o empacotamento dos grãos nesta lâmina?",
+          "Qual é o empacotamento da rocha?",
+          "Escolha o empacotamento observado na amostra:"
+        ]
+      },
+      "Arranjo": {
+        "field": "texture",
+        "templates": [
+          "Como é o arranjo dos grãos nesta lâmina?",
+          "Qual é o arranjo da rocha?",
+          "Escolha o arranjo observado na amostra:"
+        ]
+      },
+      "Tipo Contato entre Partic.": {
+        "field": "texture",
+        "templates": [
+          "Qual é o tipo de contato entre as partículas?",
+          "Como é o contato entre os grãos nesta lâmina?",
+          "Escolha o tipo de contato observado entre as partículas:"
+        ]
+      },
+      "Integridade das Conchas": {
+        "field": "texture",
+        "templates": [
+          "Qual é a integridade das conchas nesta lâmina?",
+          "Em que estado se encontram as conchas?",
+          "Escolha a integridade das conchas observada:"
+        ]
+      },
+      "Orientação das Conchas": {
+        "field": "texture",
+        "templates": [
+          "Qual é a orientação das conchas nesta lâmina?",
+          "Como as conchas estão orientadas?",
+          "Escolha a orientação das conchas observada:"
+        ]
+      },
+      "Tipo(s) de Poro(s)": {
+        "field": "porosity",
+        "templates": [
+          "Qual destes tipos de poro está presente nesta lâmina?",
+          "Assinale o tipo de porosidade observado na rocha:",
+          "Qual das opções é um tipo de poro da amostra?"
+        ]
+      },
+      "Estimativa Visual": {
+        "field": "porosity",
+        "templates": [
+          "Qual é a estimativa visual da porosidade desta lâmina?",
+          "Em qual faixa está a porosidade da rocha?",
+          "Escolha a porosidade estimada da amostra:"
+        ]
+      },
+      "Tam. Modal do(s) Poro(s)": {
+        "field": "porosity",
+        "templates": [
+          "Qual é o tamanho modal dos poros nesta lâmina?",
+          "De que tamanho são os poros predominantes?",
+          "Escolha o tamanho modal dos poros observado:"
+        ]
+      }
+    }
+  }
+}
