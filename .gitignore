@@ -15,7 +15,7 @@ submit.sh
 heads.sh
 features.sh
 vlm-tuning/
-
+geo/eval/evaluations/
 geo/eval/reliability/
 resultados
 # Ignore swap files

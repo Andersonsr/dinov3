@@ -62,22 +62,39 @@ def label_pools(all_labels):
     return {c: sorted(vs) for c, vs in pools.items()}
 
 
-def sample_claims(labels, pools, rng, neg_ratio=1.0, ignore_role=False):
+def weighted_sample(rng, items, weights, k):
+    """k distinct items, each draw with probability proportional to the weights of the items left."""
+    items, weights, out = list(items), list(weights), []
+    for _ in range(k):
+        i = rng.choices(range(len(items)), weights=weights)[0]
+        out.append(items.pop(i))
+        weights.pop(i)
+    return out
+
+
+def sample_claims(labels, pools, rng, neg_ratio=1.0, ignore_role=False, weights=None, seen_roles_only=False,
+                  neg_counts=None):
     """(category, label, gold, kind) for one sample: its own labels (positive), labels of the same category from
-    other samples (absent, neg_ratio per positive) and its constituents in the other role (role_swap)."""
+    other samples (absent, neg_ratio per positive, or neg_counts[category] for the categories in neg_counts) and
+    its constituents in the other role (role_swap).
+    Absent labels are drawn uniformly, or with weights ({(category, value): weight}) proportionally to them.
+    seen_roles_only skips role swaps of constituents that never appear in the swapped role (not in its pool)."""
     claims = []
     sample_parts = set().union(*[label_parts(v) for vs in labels.values() for v in vs])
     for category, values in labels.items():
         claims += [(category, value, 1, 'positive') for value in values]
         candidates = [v for v in pools[category] if not label_parts(v) & sample_parts]
-        k = min(round(len(values) * neg_ratio), len(candidates))
-        claims += [(category, value, 0, 'absent') for value in rng.sample(candidates, k)]
+        k = (neg_counts or {}).get(category, round(len(values) * neg_ratio))
+        k = min(k, len(candidates))
+        absent = (rng.sample(candidates, k) if weights is None else
+                  weighted_sample(rng, candidates, [weights[(category, v)] for v in candidates], k))
+        claims += [(category, value, 0, 'absent') for value in absent]
         # every constituent of the other role, claimed in this role (with loose claims it would be true)
         other = ROLE_SWAP.get(category)
         if other and not ignore_role:
             own = set().union(*[label_parts(v) for v in values])
             claims += [(category, value, 0, 'role_swap') for value in labels.get(other, [])
-                       if not label_parts(value) & own]
+                       if not label_parts(value) & own and (not seen_roles_only or value in pools[category])]
     return claims
 
 

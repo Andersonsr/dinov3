@@ -2,10 +2,12 @@
 GRPO fine-tuning of FossilVL with an LLM judge as reward model.
 
 Reward of a generated description, from the same yes/no claims and judge code as eval/judge_reliability.py:
-    recall = mean P(yes) over the sample's annotated labels
-    false  = mean P(yes) over labels the sample does not have: labels of the same category from other samples
-             and its main/secondary constituents in the other role (resampled every step, shared by the
-             completions of a prompt)
+    recall = mean P(yes) over the sample's annotated labels, weighted by 1/sqrt(frequency of the label in its
+             category), normalized to mean 1 per category and capped at 5, so rare labels found count more than
+             frequent ones that the text prior alone would state
+    false  = mean P(yes) over labels the sample does not have: labels of the same category from other samples,
+             drawn with probability proportional to how many samples have them, and its main/secondary
+             constituents in the other role (resampled every step, shared by the completions of a prompt)
     reward = recall - false_weight * false
 Listing every possible constituent raises recall but is paid back through the false claims.
 
@@ -37,7 +39,7 @@ import os
 import random
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 os.environ.setdefault('KMP_DUPLICATE_LIB_OK', 'TRUE')
 import torch  # noqa: E402
@@ -63,7 +65,8 @@ class RLDataset(torch.utils.data.Dataset):
 
     Labels come from the 'labels' of each split sample, or, with labels_path, from a file with 'refs' and 'labels'
     lists matched by reference text. campos keeps only those description types and categories only those label
-    categories. The absent-label negatives are drawn from every label of the kept samples."""
+    categories. The absent-label negatives are drawn from every label of the kept samples, weighted by the number
+    of samples with the label (weights), so wrongly stating a frequent label is checked as often as it is tempting."""
 
     def __init__(self, conf, split_path, labels_path=None, campos=None, categories=None):
         base = ConversationDataset(conf.data.root, split_path, groups=conf.data.get('groups'), **data_options(conf))
@@ -113,12 +116,25 @@ class RLDataset(torch.utils.data.Dataset):
                                  'campo': sample_campo, 'scale': scale})
         self.skipped = dict(skipped)
         self.pools = label_pools(s['labels'] for s in self.samples)
+        self.weights = Counter((c, v) for s in self.samples for c, vs in s['labels'].items() for v in vs)
+        self.positive_weights = positive_weights(self.weights)
 
     def __len__(self):
         return len(self.samples)
 
     def __getitem__(self, index):
         return self.samples[index]
+
+
+def positive_weights(counts, cap=5.0):
+    """{(category, value): weight} of the positive claims: 1/sqrt(frequency of the value in its category),
+    normalized so the mean weight over the category's annotated labels is 1, then capped."""
+    per_category = Counter()
+    for (category, _), n in counts.items():
+        per_category[category] += n
+    raw = {key: (n / per_category[key[0]]) ** -0.5 for key, n in counts.items()}
+    mean = {c: sum(raw[k] * n for k, n in counts.items() if k[0] == c) / per_category[c] for c in per_category}
+    return {key: min(w / mean[key[0]], cap) for key, w in raw.items()}
 
 
 # -------------------------------------------------------------------------------------------------- policy
@@ -249,15 +265,17 @@ def make_scorer(judge, batch_size):
 
 # ------------------------------------------------------------------------------------------------ training
 
-def rewards_of(claims, probs, args):
-    """recall, false-claim rate and reward of one completion from the P(yes) of its claims."""
+def rewards_of(claims, probs, weights, args):
+    """Weighted recall, false-claim rate, reward and unweighted recall of one completion from the P(yes) of its
+    claims; weights: {(category, value): weight} of the positive claims."""
     if args.reward_threshold is not None:
         probs = [float(p >= args.reward_threshold) for p in probs]
-    pos = [p for (_, _, gold, _), p in zip(claims, probs) if gold == 1]
+    pos = [(weights[(category, value)], p) for (category, value, gold, _), p in zip(claims, probs) if gold == 1]
     neg = [p for (_, _, gold, _), p in zip(claims, probs) if gold == 0]
-    recall = sum(pos) / len(pos) if pos else 0.0
+    recall = sum(w * p for w, p in pos) / sum(w for w, _ in pos) if pos else 0.0
+    unweighted = sum(p for _, p in pos) / len(pos) if pos else 0.0
     false = sum(neg) / len(neg) if neg else 0.0
-    return recall, false, recall - args.false_weight * false
+    return recall, false, recall - args.false_weight * false, unweighted
 
 
 def batch_indices(n_samples, step, env, args, steps_per_epoch):
@@ -297,7 +315,7 @@ def average_gradients(params, env, bucket_size=2 ** 26):
         start = end
 
 
-def policy_step(step, batch, model, ref, conf, pools, optimizer, params, env, args):
+def policy_step(step, batch, model, ref, conf, pools, weights, positive, optimizer, params, env, args):
     device = env['device']
     decoder = model.decoder
 
@@ -318,7 +336,8 @@ def policy_step(step, batch, model, ref, conf, pools, optimizer, params, env, ar
         ids, mask, truncated = sample_completions(decoder, embeds, args)
         texts = [decoder.tokenizer.decode(ids[i][mask[i].bool()], skip_special_tokens=True).strip()
                  for i in range(len(ids))]
-        claims = sample_claims(sample['labels'], pools, rng, args.neg_ratio)
+        claims = sample_claims(sample['labels'], pools, rng, args.neg_ratio, weights=weights,
+                               seen_roles_only=args.seen_role_swaps, neg_counts=args.neg_counts)
         claim_texts = [build_claim(category, label) for category, label, _, _ in claims]
         groups.append({'sample': sample, 'features': features, 'mm_per_pixel': mm_per_pixel, 'ids': ids, 'mask': mask,
                        'texts': texts,
@@ -337,7 +356,8 @@ def policy_step(step, batch, model, ref, conf, pools, optimizer, params, env, ar
     for g in groups:
         n_claims = len(g['claims'])
         first = g['first_question']
-        per_completion = [rewards_of(g['claims'], scores[first + i * n_claims:first + (i + 1) * n_claims], args)
+        per_completion = [rewards_of(g['claims'], scores[first + i * n_claims:first + (i + 1) * n_claims], positive,
+                                     args)
                           for i in range(len(g['texts']))]
         rewards = torch.tensor([r[2] for r in per_completion], device=device)
         advantages = rewards - rewards.mean()
@@ -361,6 +381,7 @@ def policy_step(step, batch, model, ref, conf, pools, optimizer, params, env, ar
 
         stats['reward'] += [r[2] for r in per_completion]
         stats['recall'] += [r[0] for r in per_completion]
+        stats['recall_unweighted'] += [r[3] for r in per_completion]
         stats['false_claims'] += [r[1] for r in per_completion]
         stats['reward_std_in_group'].append(float(rewards.std()))
         stats['completion_tokens'] += g['mask'].sum(1).tolist()
@@ -385,10 +406,25 @@ def save(model, optimizer, step, args, best_reward, is_best):
                os.path.join(args.out_dir, 'rl_state.pt'))
 
 
+def resolve_neg_counts(specs, categories):
+    """['Tamanho=2', 'principais=3'] -> {category: count}; each name is matched case-insensitively as a substring
+    of exactly one category."""
+    counts = {}
+    for spec in specs or []:
+        name, _, count = spec.rpartition('=')
+        matches = [c for c in categories if name.strip().lower() in c.lower()]
+        if not name.strip() or len(matches) != 1 or not count.isdigit():
+            sys.exit(f'--category_negs {spec!r}: expected NAME=N with NAME in exactly one of {sorted(categories)}, '
+                     f'matched {matches}')
+        counts[matches[0]] = int(count)
+    return counts
+
+
 def run_policy(env, args):
     conf = OmegaConf.load(os.path.join(args.model, 'config.yaml'))
     split = args.split_file or {'train': conf.data.train, 'val': conf.data.val, 'test': conf.data.test}[args.split]
     dataset = RLDataset(conf, split, args.labels, campos=args.campos, categories=args.categories)
+    args.neg_counts = resolve_neg_counts(args.category_negs, dataset.pools)
     steps_per_epoch = len(dataset) // (args.batch_size * len(env['policy_ranks']))
     if steps_per_epoch == 0:
         sys.exit(f'{len(dataset)} samples with labels: fewer than one step')
@@ -438,7 +474,8 @@ def run_policy(env, args):
         for s in dataset.samples:
             campos[s['campo']] += 1
         print(f'{len(dataset)} samples with labels {dict(campos)} (skipped: {dataset.skipped}); '
-              f'categories: {sorted(dataset.pools)}; {steps_per_epoch} steps per epoch, '
+              f'categories: {sorted(dataset.pools)}; fixed absent negatives: {args.neg_counts}; '
+              f'{steps_per_epoch} steps per epoch, '
               f'steps {start}-{total_steps}; {n_train:,} trainable parameters; policy ranks {env["policy_ranks"]}, '
               f'judge ranks {env["judge_ranks"]}', flush=True)
         model.trainable_params()
@@ -448,7 +485,8 @@ def run_policy(env, args):
     window = []  # rewards of the steps since the last save
     for step in range(start, total_steps):
         batch = [dataset[i] for i in batch_indices(len(dataset), step, env, args, steps_per_epoch)]
-        local, groups = policy_step(step, batch, model, ref, conf, dataset.pools, optimizer, params, env, args)
+        local, groups = policy_step(step, batch, model, ref, conf, dataset.pools, dataset.weights,
+                                    dataset.positive_weights, optimizer, params, env, args)
 
         gathered = [None] * len(env['policy_ranks'])
         dist.all_gather_object(gathered, local, group=env['policy_group'])
@@ -532,6 +570,11 @@ def parse_args():
     p.add_argument('--max_new_tokens', default=160, type=int)
 
     p.add_argument('--neg_ratio', default=1.0, type=float, help='absent-label claims per annotated label')
+    p.add_argument('--category_negs', nargs='+', default=None, metavar='NAME=N',
+                   help='fixed number of absent-label claims for these categories instead of --neg_ratio per label, '
+                        'e.g. Principais=3 Tamanho=1 (NAME: part of the category name)')
+    p.add_argument('--seen_role_swaps', action='store_true',
+                   help='only role-swap claims of constituents that appear in the swapped role in the RL data')
     p.add_argument('--false_weight', default=1.0, type=float, help='weight of the false-claim rate in the reward')
     p.add_argument('--reward_threshold', default=None, type=float,
                    help='count claims as 0/1 at this P(yes) instead of using P(yes) directly')
