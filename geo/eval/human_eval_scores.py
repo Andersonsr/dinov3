@@ -35,6 +35,7 @@ A = '{http://schemas.openxmlformats.org/drawingml/2006/main}'
 R = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
 REL = '{http://schemas.openxmlformats.org/package/2006/relationships}'
 NOT_MODELS = {'original', 'labels'}
+MAX_NAME = 200  # longest model name; longer text before a ':' is not a model line
 
 
 def text_of(element):
@@ -85,7 +86,7 @@ def parse_document(path, keys=()):
                 sections[-1]['image'] = hashes.get(blips[0])
             elif ':' in text:
                 name = text.split(':', 1)[0].strip()
-                if len(name) <= 40 and name.lower() not in NOT_MODELS:
+                if len(name) <= MAX_NAME and name.lower() not in NOT_MODELS:
                     sections[-1]['models'].append(name)
         elif element.tag == W + 'tbl' and sections:
             section = sections[-1]
@@ -138,9 +139,10 @@ def describe(values):
 
 def print_table(title, rows):
     print(f'\n=== {title} ===')
-    print(f"{'model':28s} {'n':>4s} {'mean':>7s} {'std':>7s} {'min':>6s} {'max':>6s}")
+    width = max([28] + [len(name) for name in rows])
+    print(f"{'model':{width}s} {'n':>4s} {'mean':>7s} {'std':>7s} {'min':>6s} {'max':>6s}")
     for name, d in rows.items():
-        print(f"{name:28s} {d['n']:4d} {d['mean']:7.3f} {d['std']:7.3f} {d['min']:6.2f} {d['max']:6.2f}")
+        print(f"{name:{width}s} {d['n']:4d} {d['mean']:7.3f} {d['std']:7.3f} {d['min']:6.2f} {d['max']:6.2f}")
 
 
 if __name__ == '__main__':

@@ -18,6 +18,10 @@ human_eval_scores.py: "run 1", "run 2", ... are the run names and "<ID>" is the 
 image (e.g. "3,1,2"). A copy of the key is saved to <out>_key.json (human_eval_scores.py --keys, if the document
 loses its properties).
 
+The references and predictions of every run for the images in the document (and their labels, with --dataset) are
+saved to <out>_captions.json, in the document's image order: {"runs": {name: generated-captions file},
+"samples": [{"image", "reference", "predictions": {run name: text}, "labels"}]}.
+
     python geo/eval/human_eval_docx.py --runs <run dir> <run dir> --n 20 --out resultados/avaliacao.docx
     python geo/eval/human_eval_docx.py --runs <run dir> <run dir> --split test --ckpt best --image_root /path/to/images
     python geo/eval/human_eval_docx.py --runs <run dir> <run dir> --n 20 --blind --out resultados/avaliacao_cega.docx
@@ -116,9 +120,9 @@ def main():
         name, file = caption_file(path, args.split, args.campo, args.ckpt)
         if name in runs:
             sys.exit(f'two runs named {name!r} ({runs[name]} and {file})')
-        # human_eval_scores.py reads "<name>: text" lines with names up to 40 chars
-        if not args.blind and (':' in name or len(name) > 40):
-            print(f'warning: run name {name!r} has a ":" or is longer than 40 characters; '
+        # human_eval_scores.py reads "<name>: text" lines with names up to 200 chars
+        if not args.blind and (':' in name or len(name) > 200):
+            print(f'warning: run name {name!r} has a ":" or is longer than 200 characters; '
                   'human_eval_scores.py will not read its scores')
         runs[name] = file
     captions = {name: load_captions(file) for name, file in runs.items()}
@@ -139,8 +143,11 @@ def main():
     doc = Document()
     names = list(captions)
     key_properties = {f'run {i}': name for i, name in enumerate(names, 1)}
+    samples = []  # references and predictions of the images in the document, saved to <out>_captions.json
     for key in sample:
         image, reference, _ = first[key]
+        samples.append({'image': image, 'reference': reference,
+                        'predictions': {name: captions[name][key][2] for name in names}})
         if args.image_root:
             image = os.path.join(args.image_root, os.path.basename(image))
         if not os.path.isfile(image):
@@ -153,6 +160,7 @@ def main():
             if image_id not in labels:
                 sys.exit(f'image {image_id} not found in {args.dataset}')
             campo_labels = {k: v for k, v in ast.literal_eval(labels[image_id]).items() if k in LABEL_MAP[args.campo]}
+            samples[-1]['labels'] = campo_labels
             doc.add_paragraph(f'Labels: {json.dumps(campo_labels, ensure_ascii=False, indent=4)}')
         order = rng.sample(range(len(names)), len(names)) if args.blind else range(len(names))
         for i, j in enumerate(order, 1):
@@ -166,6 +174,8 @@ def main():
         for i, row in enumerate(table.rows[1:], 1):
             row.cells[0].text = f'modelo {i}'
         doc.add_paragraph()
+        doc.add_page_break()
+        
     if args.blind:
         add_custom_properties(doc, key_properties)
 
@@ -176,6 +186,10 @@ def main():
         with open(key_file, 'w', encoding='utf-8') as f:
             json.dump(key_properties, f, ensure_ascii=False, indent=1)
         print(f'key saved to {key_file}')
+    captions_file = os.path.splitext(args.out)[0] + '_captions.json'
+    with open(captions_file, 'w', encoding='utf-8') as f:
+        json.dump({'runs': runs, 'samples': samples}, f, ensure_ascii=False, indent=1)
+    print(f'references and predictions saved to {captions_file}')
     print(f'{args.n} images from {len(runs)} runs ({", ".join(runs)}) saved to {args.out}')
 
 
